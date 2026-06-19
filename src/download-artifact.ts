@@ -8,6 +8,9 @@ import {Inputs, Outputs, DigestMismatchBehavior} from './constants.js'
 
 const PARALLEL_DOWNLOADS = 5
 
+const sleep = (ms: number): Promise<void> =>
+  new Promise(resolve => setTimeout(resolve, ms))
+
 export const chunk = <T>(arr: T[], n: number): T[][] =>
   arr.reduce((acc, cur, i) => {
     const index = Math.floor(i / n)
@@ -31,7 +34,11 @@ export async function run(): Promise<void> {
       required: false
     }),
     digestMismatch: (core.getInput(Inputs.DigestMismatch, {required: false}) ||
-      DigestMismatchBehavior.Error) as DigestMismatchBehavior
+      DigestMismatchBehavior.Error) as DigestMismatchBehavior,
+    chunkDelay: parseInt(
+      core.getInput(Inputs.ChunkDelay, {required: false}) || '0',
+      10
+    )
   }
 
   // Validate digest-mismatch input
@@ -200,7 +207,12 @@ export async function run(): Promise<void> {
   const chunkedPromises = chunk(downloadPromises, PARALLEL_DOWNLOADS)
   const digestMismatches: string[] = []
 
-  for (const chunk of chunkedPromises) {
+  for (let i = 0; i < chunkedPromises.length; i++) {
+    if (i > 0 && inputs.chunkDelay > 0) {
+      core.debug(`Waiting ${inputs.chunkDelay}ms before next chunk`)
+      await sleep(inputs.chunkDelay)
+    }
+    const chunk = chunkedPromises[i]
     const chunkPromises = chunk.map(item => item.promise)
     const results = await Promise.all(chunkPromises)
 

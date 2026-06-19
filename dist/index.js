@@ -129276,6 +129276,7 @@ var Inputs;
     Inputs["ArtifactIds"] = "artifact-ids";
     Inputs["SkipDecompress"] = "skip-decompress";
     Inputs["DigestMismatch"] = "digest-mismatch";
+    Inputs["ChunkDelay"] = "chunk-delay";
 })(Inputs || (Inputs = {}));
 var DigestMismatchBehavior;
 (function (DigestMismatchBehavior) {
@@ -129297,6 +129298,7 @@ var Outputs;
 
 
 const PARALLEL_DOWNLOADS = 5;
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const chunk = (arr, n) => arr.reduce((acc, cur, i) => {
     const index = Math.floor(i / n);
     acc[index] = [...(acc[index] || []), cur];
@@ -129318,7 +129320,8 @@ async function run() {
             required: false
         }),
         digestMismatch: (getInput(Inputs.DigestMismatch, { required: false }) ||
-            DigestMismatchBehavior.Error)
+            DigestMismatchBehavior.Error),
+        chunkDelay: parseInt(getInput(Inputs.ChunkDelay, { required: false }) || '0', 10)
     };
     // Validate digest-mismatch input
     const validBehaviors = Object.values(DigestMismatchBehavior);
@@ -129438,7 +129441,12 @@ async function run() {
     }));
     const chunkedPromises = chunk(downloadPromises, PARALLEL_DOWNLOADS);
     const digestMismatches = [];
-    for (const chunk of chunkedPromises) {
+    for (let i = 0; i < chunkedPromises.length; i++) {
+        if (i > 0 && inputs.chunkDelay > 0) {
+            core_debug(`Waiting ${inputs.chunkDelay}ms before next chunk`);
+            await sleep(inputs.chunkDelay);
+        }
+        const chunk = chunkedPromises[i];
         const chunkPromises = chunk.map(item => item.promise);
         const results = await Promise.all(chunkPromises);
         for (let i = 0; i < results.length; i++) {
