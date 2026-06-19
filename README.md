@@ -102,6 +102,11 @@ You are welcome to still raise bugs in this repo.
     # Can be one of: `ignore`, `info`, `warn`, `error`
     # Optional. Default is `error`
     digest-mismatch:
+
+    # Milliseconds to wait between downloading each chunk of 5 artifacts.
+    # Useful when downloading many artifacts to avoid secondary rate limits.
+    # Optional. Default is 0 (no delay)
+    chunk-delay:
 ```
 
 ### Outputs

@@ -45,6 +45,11 @@ inputs:
       Options: ignore, info, warn, error. Default is error which will fail the action.'
     required: false
     default: 'error'
+  chunk-delay:
+    description: 'Milliseconds to wait between downloading each chunk of artifacts (chunk size is 5).
+      Useful when downloading many artifacts to avoid secondary rate limits. Default is 0 (no delay).'
+    required: false
+    default: '0'
 outputs:
   download-path:
     description: 'Path of artifact download'

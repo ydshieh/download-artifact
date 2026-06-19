@@ -129276,6 +129276,7 @@ var Inputs;
     Inputs["ArtifactIds"] = "artifact-ids";
     Inputs["SkipDecompress"] = "skip-decompress";
     Inputs["DigestMismatch"] = "digest-mismatch";
+    Inputs["ChunkDelay"] = "chunk-delay";
 })(Inputs || (Inputs = {}));
 var DigestMismatchBehavior;
 (function (DigestMismatchBehavior) {
@@ -129297,6 +129298,7 @@ var Outputs;
 
 
 const PARALLEL_DOWNLOADS = 5;
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const chunk = (arr, n) => arr.reduce((acc, cur, i) => {
     const index = Math.floor(i / n);
     acc[index] = [...(acc[index] || []), cur];
@@ -129318,7 +129320,8 @@ async function run() {
             required: false
         }),
         digestMismatch: (getInput(Inputs.DigestMismatch, { required: false }) ||
-            DigestMismatchBehavior.Error)
+            DigestMismatchBehavior.Error),
+        chunkDelay: parseInt(getInput(Inputs.ChunkDelay, { required: false }) || '0', 10)
     };
     // Validate digest-mismatch input
     const validBehaviors = Object.values(DigestMismatchBehavior);
@@ -129423,9 +129426,9 @@ async function run() {
             info(`- ${artifact.name} (ID: ${artifact.id}, Size: ${artifact.size}, Expected Digest: ${artifact.digest})`);
         });
     }
-    const downloadPromises = artifacts.map(artifact => ({
+    const downloadThunks = artifacts.map(artifact => ({
         name: artifact.name,
-        promise: lib_artifact.downloadArtifact(artifact.id, {
+        fn: () => lib_artifact.downloadArtifact(artifact.id, {
             ...options,
             path: isSingleArtifactDownload ||
                 inputs.mergeMultiple ||
@@ -129436,10 +129439,15 @@ async function run() {
             skipDecompress: inputs.skipDecompress
         })
     }));
-    const chunkedPromises = chunk(downloadPromises, PARALLEL_DOWNLOADS);
+    const chunkedThunks = chunk(downloadThunks, PARALLEL_DOWNLOADS);
     const digestMismatches = [];
-    for (const chunk of chunkedPromises) {
-        const chunkPromises = chunk.map(item => item.promise);
+    for (let i = 0; i < chunkedThunks.length; i++) {
+        if (i > 0 && inputs.chunkDelay > 0) {
+            core_debug(`Waiting ${inputs.chunkDelay}ms before next chunk`);
+            await sleep(inputs.chunkDelay);
+        }
+        const chunk = chunkedThunks[i];
+        const chunkPromises = chunk.map(item => item.fn());
         const results = await Promise.all(chunkPromises);
         for (let i = 0; i < results.length; i++) {
             const outcome = results[i];
