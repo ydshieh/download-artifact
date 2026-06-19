@@ -189,31 +189,32 @@ export async function run(): Promise<void> {
     })
   }
 
-  const downloadPromises = artifacts.map(artifact => ({
+  const downloadThunks = artifacts.map(artifact => ({
     name: artifact.name,
-    promise: artifactClient.downloadArtifact(artifact.id, {
-      ...options,
-      path:
-        isSingleArtifactDownload ||
-        inputs.mergeMultiple ||
-        artifacts.length === 1
-          ? resolvedPath
-          : path.join(resolvedPath, artifact.name),
-      expectedHash: artifact.digest,
-      skipDecompress: inputs.skipDecompress
-    })
+    fn: () =>
+      artifactClient.downloadArtifact(artifact.id, {
+        ...options,
+        path:
+          isSingleArtifactDownload ||
+          inputs.mergeMultiple ||
+          artifacts.length === 1
+            ? resolvedPath
+            : path.join(resolvedPath, artifact.name),
+        expectedHash: artifact.digest,
+        skipDecompress: inputs.skipDecompress
+      })
   }))
 
-  const chunkedPromises = chunk(downloadPromises, PARALLEL_DOWNLOADS)
+  const chunkedThunks = chunk(downloadThunks, PARALLEL_DOWNLOADS)
   const digestMismatches: string[] = []
 
-  for (let i = 0; i < chunkedPromises.length; i++) {
+  for (let i = 0; i < chunkedThunks.length; i++) {
     if (i > 0 && inputs.chunkDelay > 0) {
       core.debug(`Waiting ${inputs.chunkDelay}ms before next chunk`)
       await sleep(inputs.chunkDelay)
     }
-    const chunk = chunkedPromises[i]
-    const chunkPromises = chunk.map(item => item.promise)
+    const chunk = chunkedThunks[i]
+    const chunkPromises = chunk.map(item => item.fn())
     const results = await Promise.all(chunkPromises)
 
     for (let i = 0; i < results.length; i++) {
