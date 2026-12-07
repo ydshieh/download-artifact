@@ -9,7 +9,9 @@ export enum Inputs {
   ArtifactIds = 'artifact-ids',
   SkipDecompress = 'skip-decompress',
   DigestMismatch = 'digest-mismatch',
-  ChunkDelay = 'chunk-delay'
+  ChunkDelay = 'chunk-delay',
+  DownloadRetries = 'download-retries',
+  DownloadRetryDelay = 'download-retry-delay'
 }
 
 export enum DigestMismatchBehavior {

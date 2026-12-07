@@ -18,6 +18,41 @@ export const chunk = <T>(arr: T[], n: number): T[][] =>
     return acc
   }, [] as T[][])
 
+// Same as the octokit retry plugin's `doNotRetry`: client errors that a retry won't fix
+const NON_RETRYABLE_STATUSES = [400, 401, 403, 404, 410, 422]
+
+// `downloadArtifact` gets the download URL with an octokit client that has no retry plugin
+// (unlike listing artifacts and the blob download), so a single 5xx fails the whole step.
+// Retry the whole artifact download, with a doubling delay.
+export async function withRetries<T>(
+  fn: () => Promise<T>,
+  label: string,
+  retries: number,
+  delayMs: number
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      const status = (err as {status?: number}).status
+      const message = (err as Error).message
+      if (
+        attempt >= retries ||
+        (status !== undefined && NON_RETRYABLE_STATUSES.includes(status))
+      ) {
+        throw new Error(
+          `${label} failed after ${attempt + 1} attempt(s) (status: ${status ?? 'n/a'}): ${message}`
+        )
+      }
+      const wait = delayMs * 2 ** attempt
+      core.warning(
+        `${label} failed (attempt ${attempt + 1}/${retries + 1}, status: ${status ?? 'n/a'}): ${message}. Retrying in ${wait}ms`
+      )
+      await sleep(wait)
+    }
+  }
+}
+
 export async function run(): Promise<void> {
   const inputs = {
     name: core.getInput(Inputs.Name, {required: false}),
@@ -37,6 +72,14 @@ export async function run(): Promise<void> {
       DigestMismatchBehavior.Error) as DigestMismatchBehavior,
     chunkDelay: parseInt(
       core.getInput(Inputs.ChunkDelay, {required: false}) || '0',
+      10
+    ),
+    downloadRetries: parseInt(
+      core.getInput(Inputs.DownloadRetries, {required: false}) || '3',
+      10
+    ),
+    downloadRetryDelay: parseInt(
+      core.getInput(Inputs.DownloadRetryDelay, {required: false}) || '5000',
       10
     )
   }
@@ -192,17 +235,23 @@ export async function run(): Promise<void> {
   const downloadThunks = artifacts.map(artifact => ({
     name: artifact.name,
     fn: () =>
-      artifactClient.downloadArtifact(artifact.id, {
-        ...options,
-        path:
-          isSingleArtifactDownload ||
-          inputs.mergeMultiple ||
-          artifacts.length === 1
-            ? resolvedPath
-            : path.join(resolvedPath, artifact.name),
-        expectedHash: artifact.digest,
-        skipDecompress: inputs.skipDecompress
-      })
+      withRetries(
+        () =>
+          artifactClient.downloadArtifact(artifact.id, {
+            ...options,
+            path:
+              isSingleArtifactDownload ||
+              inputs.mergeMultiple ||
+              artifacts.length === 1
+                ? resolvedPath
+                : path.join(resolvedPath, artifact.name),
+            expectedHash: artifact.digest,
+            skipDecompress: inputs.skipDecompress
+          }),
+        `Download of artifact '${artifact.name}' (ID: ${artifact.id})`,
+        inputs.downloadRetries,
+        inputs.downloadRetryDelay
+      )
   }))
 
   const chunkedThunks = chunk(downloadThunks, PARALLEL_DOWNLOADS)

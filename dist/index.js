@@ -77455,8 +77455,9 @@ var __webpack_exports__ = {};
 
 // EXPORTS
 __nccwpck_require__.d(__webpack_exports__, {
-  i: () => (/* binding */ chunk),
-  e: () => (/* binding */ run)
+  iv: () => (/* binding */ chunk),
+  eF: () => (/* binding */ run),
+  LH: () => (/* binding */ withRetries)
 });
 
 // NAMESPACE OBJECT: ./node_modules/@azure/storage-blob/dist/esm/generated/src/models/mappers.js
@@ -129277,6 +129278,8 @@ var Inputs;
     Inputs["SkipDecompress"] = "skip-decompress";
     Inputs["DigestMismatch"] = "digest-mismatch";
     Inputs["ChunkDelay"] = "chunk-delay";
+    Inputs["DownloadRetries"] = "download-retries";
+    Inputs["DownloadRetryDelay"] = "download-retry-delay";
 })(Inputs || (Inputs = {}));
 var DigestMismatchBehavior;
 (function (DigestMismatchBehavior) {
@@ -129304,6 +129307,29 @@ const chunk = (arr, n) => arr.reduce((acc, cur, i) => {
     acc[index] = [...(acc[index] || []), cur];
     return acc;
 }, []);
+// Same as the octokit retry plugin's `doNotRetry`: client errors that a retry won't fix
+const NON_RETRYABLE_STATUSES = [400, 401, 403, 404, 410, 422];
+// `downloadArtifact` gets the download URL with an octokit client that has no retry plugin
+// (unlike listing artifacts and the blob download), so a single 5xx fails the whole step.
+// Retry the whole artifact download, with a doubling delay.
+async function withRetries(fn, label, retries, delayMs) {
+    for (let attempt = 0;; attempt++) {
+        try {
+            return await fn();
+        }
+        catch (err) {
+            const status = err.status;
+            const message = err.message;
+            if (attempt >= retries ||
+                (status !== undefined && NON_RETRYABLE_STATUSES.includes(status))) {
+                throw new Error(`${label} failed after ${attempt + 1} attempt(s) (status: ${status ?? 'n/a'}): ${message}`);
+            }
+            const wait = delayMs * 2 ** attempt;
+            warning(`${label} failed (attempt ${attempt + 1}/${retries + 1}, status: ${status ?? 'n/a'}): ${message}. Retrying in ${wait}ms`);
+            await sleep(wait);
+        }
+    }
+}
 async function run() {
     const inputs = {
         name: getInput(Inputs.Name, { required: false }),
@@ -129321,7 +129347,9 @@ async function run() {
         }),
         digestMismatch: (getInput(Inputs.DigestMismatch, { required: false }) ||
             DigestMismatchBehavior.Error),
-        chunkDelay: parseInt(getInput(Inputs.ChunkDelay, { required: false }) || '0', 10)
+        chunkDelay: parseInt(getInput(Inputs.ChunkDelay, { required: false }) || '0', 10),
+        downloadRetries: parseInt(getInput(Inputs.DownloadRetries, { required: false }) || '3', 10),
+        downloadRetryDelay: parseInt(getInput(Inputs.DownloadRetryDelay, { required: false }) || '5000', 10)
     };
     // Validate digest-mismatch input
     const validBehaviors = Object.values(DigestMismatchBehavior);
@@ -129428,7 +129456,7 @@ async function run() {
     }
     const downloadThunks = artifacts.map(artifact => ({
         name: artifact.name,
-        fn: () => lib_artifact.downloadArtifact(artifact.id, {
+        fn: () => withRetries(() => lib_artifact.downloadArtifact(artifact.id, {
             ...options,
             path: isSingleArtifactDownload ||
                 inputs.mergeMultiple ||
@@ -129437,7 +129465,7 @@ async function run() {
                 : external_path_.join(resolvedPath, artifact.name),
             expectedHash: artifact.digest,
             skipDecompress: inputs.skipDecompress
-        })
+        }), `Download of artifact '${artifact.name}' (ID: ${artifact.id})`, inputs.downloadRetries, inputs.downloadRetryDelay)
     }));
     const chunkedThunks = chunk(downloadThunks, PARALLEL_DOWNLOADS);
     const digestMismatches = [];
@@ -129484,6 +129512,7 @@ async function run() {
 }
 run().catch(err => setFailed(`Unable to download artifact(s): ${err.message}`));
 
-var __webpack_exports__chunk = __webpack_exports__.i;
-var __webpack_exports__run = __webpack_exports__.e;
-export { __webpack_exports__chunk as chunk, __webpack_exports__run as run };
+var __webpack_exports__chunk = __webpack_exports__.iv;
+var __webpack_exports__run = __webpack_exports__.eF;
+var __webpack_exports__withRetries = __webpack_exports__.LH;
+export { __webpack_exports__chunk as chunk, __webpack_exports__run as run, __webpack_exports__withRetries as withRetries };
