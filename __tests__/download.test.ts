@@ -603,4 +603,119 @@ describe('download', () => {
       expect.objectContaining({skipDecompress: true})
     )
   })
+
+  test('retries an artifact download that fails with a server error', async () => {
+    mockInputs({
+      [Inputs.Name]: '',
+      [Inputs.Pattern]: '',
+      [Inputs.DownloadRetryDelay]: '0'
+    })
+
+    const mockArtifacts = [
+      {id: 123, name: 'artifact1', size: 1024, digest: 'abc123'},
+      {id: 456, name: 'artifact2', size: 2048, digest: 'def456'}
+    ]
+
+    jest
+      .spyOn(artifact.default, 'listArtifacts')
+      .mockImplementation(() => Promise.resolve({artifacts: mockArtifacts}))
+
+    const serverError = Object.assign(new Error('Server Error'), {status: 502})
+    jest
+      .spyOn(artifact.default, 'downloadArtifact')
+      .mockImplementationOnce(() => Promise.reject(serverError))
+      .mockImplementation(() => Promise.resolve({digestMismatch: false}))
+
+    await run()
+
+    // artifact1: 1 failure + 1 retry, artifact2: 1 call
+    expect(artifact.default.downloadArtifact).toHaveBeenCalledTimes(3)
+    expect(core.warning).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "Download of artifact 'artifact1' (ID: 123) failed (attempt 1/4, status: 502): Server Error"
+      )
+    )
+    expect(core.info).toHaveBeenCalledWith('Total of 2 artifact(s) downloaded')
+  })
+
+  test('fails after the retries of an artifact download are exhausted', async () => {
+    mockInputs({
+      [Inputs.DownloadRetries]: '2',
+      [Inputs.DownloadRetryDelay]: '0'
+    })
+
+    const mockArtifact = {id: 123, name: 'artifact1', size: 1024, digest: 'abc'}
+    jest
+      .spyOn(artifact.default, 'getArtifact')
+      .mockImplementation(() => Promise.resolve({artifact: mockArtifact}))
+
+    const serverError = Object.assign(new Error('Server Error'), {status: 500})
+    jest
+      .spyOn(artifact.default, 'downloadArtifact')
+      .mockImplementation(() => Promise.reject(serverError))
+
+    await expect(run()).rejects.toThrow(
+      "Download of artifact 'artifact1' (ID: 123) failed after 3 attempt(s) (status: 500): Server Error"
+    )
+    expect(artifact.default.downloadArtifact).toHaveBeenCalledTimes(3)
+  })
+
+  test('does not retry an artifact download that fails with a client error', async () => {
+    mockInputs({[Inputs.DownloadRetryDelay]: '0'})
+
+    const mockArtifact = {id: 123, name: 'artifact1', size: 1024, digest: 'abc'}
+    jest
+      .spyOn(artifact.default, 'getArtifact')
+      .mockImplementation(() => Promise.resolve({artifact: mockArtifact}))
+
+    const notFound = Object.assign(new Error('Not Found'), {status: 404})
+    jest
+      .spyOn(artifact.default, 'downloadArtifact')
+      .mockImplementation(() => Promise.reject(notFound))
+
+    await expect(run()).rejects.toThrow(
+      'failed after 1 attempt(s) (status: 404)'
+    )
+    expect(artifact.default.downloadArtifact).toHaveBeenCalledTimes(1)
+  })
+
+  test('does not retry an artifact download when download-retries is 0', async () => {
+    mockInputs({[Inputs.DownloadRetries]: '0'})
+
+    const mockArtifact = {id: 123, name: 'artifact1', size: 1024, digest: 'abc'}
+    jest
+      .spyOn(artifact.default, 'getArtifact')
+      .mockImplementation(() => Promise.resolve({artifact: mockArtifact}))
+
+    const serverError = Object.assign(new Error('Server Error'), {status: 502})
+    jest
+      .spyOn(artifact.default, 'downloadArtifact')
+      .mockImplementation(() => Promise.reject(serverError))
+
+    await expect(run()).rejects.toThrow(
+      'failed after 1 attempt(s) (status: 502): Server Error'
+    )
+    expect(artifact.default.downloadArtifact).toHaveBeenCalledTimes(1)
+  })
+
+  test('does not retry an artifact download that fails without an HTTP status', async () => {
+    mockInputs({[Inputs.DownloadRetryDelay]: '0'})
+
+    const mockArtifact = {id: 123, name: 'artifact1', size: 1024, digest: 'abc'}
+    jest
+      .spyOn(artifact.default, 'getArtifact')
+      .mockImplementation(() => Promise.resolve({artifact: mockArtifact}))
+
+    // The blob download's final error in `@actions/artifact`, after its own 5 tries
+    jest
+      .spyOn(artifact.default, 'downloadArtifact')
+      .mockImplementation(() =>
+        Promise.reject(new Error('Artifact download failed after 5 retries.'))
+      )
+
+    await expect(run()).rejects.toThrow(
+      'failed after 1 attempt(s) (status: n/a): Artifact download failed after 5 retries.'
+    )
+    expect(artifact.default.downloadArtifact).toHaveBeenCalledTimes(1)
+  })
 })

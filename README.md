@@ -107,6 +107,15 @@ You are welcome to still raise bugs in this repo.
     # Useful when downloading many artifacts to avoid secondary rate limits.
     # Optional. Default is 0 (no delay)
     chunk-delay:
+
+    # Number of times to retry the download of an artifact after it fails (e.g. a 5xx from the GitHub API).
+    # Only errors with an HTTP status are retried, except 400, 401, 403, 404 and 422. 0 disables retries.
+    # Optional. Default is 3
+    download-retries:
+
+    # Milliseconds to wait before the first retry of an artifact download; doubled after each retry.
+    # Optional. Default is 5000
+    download-retry-delay:
 ```
 
 ### Outputs
