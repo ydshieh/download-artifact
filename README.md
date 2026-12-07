@@ -109,7 +109,7 @@ You are welcome to still raise bugs in this repo.
     chunk-delay:
 
     # Number of times to retry the download of an artifact after it fails (e.g. a 5xx from the GitHub API).
-    # Client errors (400, 401, 403, 404, 410, 422) are not retried. 0 disables retries.
+    # Only errors with an HTTP status are retried, except 400, 401, 403, 404 and 422. 0 disables retries.
     # Optional. Default is 3
     download-retries:
 

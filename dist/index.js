@@ -129307,11 +129307,14 @@ const chunk = (arr, n) => arr.reduce((acc, cur, i) => {
     acc[index] = [...(acc[index] || []), cur];
     return acc;
 }, []);
-// Same as the octokit retry plugin's `doNotRetry`: client errors that a retry won't fix
-const NON_RETRYABLE_STATUSES = [400, 401, 403, 404, 410, 422];
-// `downloadArtifact` gets the download URL with an octokit client that has no retry plugin
-// (unlike listing artifacts and the blob download), so a single 5xx fails the whole step.
-// Retry the whole artifact download, with a doubling delay.
+// Same as `@actions/artifact`'s `getRetryOptions` (used when listing artifacts): client errors
+// that a retry won't fix
+const NON_RETRYABLE_STATUSES = [400, 401, 403, 404, 422];
+// In `@actions/artifact`, `downloadArtifact` gets the download URL with an octokit client that
+// has no retry plugin (listing artifacts and the blob download do retry there), so a single 5xx
+// fails the whole step. Retry the artifact download when it fails with an HTTP status, like the
+// retry plugin does: the URL request's errors always have one (octokit uses 500 for network
+// errors), the blob download's final error (after its own 5 tries) has none.
 async function withRetries(fn, label, retries, delayMs) {
     for (let attempt = 0;; attempt++) {
         try {
@@ -129321,7 +129324,8 @@ async function withRetries(fn, label, retries, delayMs) {
             const status = err.status;
             const message = err.message;
             if (attempt >= retries ||
-                (status !== undefined && NON_RETRYABLE_STATUSES.includes(status))) {
+                status === undefined ||
+                NON_RETRYABLE_STATUSES.includes(status)) {
                 throw new Error(`${label} failed after ${attempt + 1} attempt(s) (status: ${status ?? 'n/a'}): ${message}`);
             }
             const wait = delayMs * 2 ** attempt;

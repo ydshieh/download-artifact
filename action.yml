@@ -52,7 +52,7 @@ inputs:
     default: '0'
   download-retries:
     description: 'Number of times to retry the download of an artifact after it fails (e.g. a 5xx from the GitHub API).
-      Client errors (400, 401, 403, 404, 410, 422) are not retried. 0 disables retries. Default is 3.'
+      Only errors with an HTTP status are retried, except 400, 401, 403, 404 and 422. 0 disables retries. Default is 3.'
     required: false
     default: '3'
   download-retry-delay:

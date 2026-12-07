@@ -687,12 +687,34 @@ describe('download', () => {
       .spyOn(artifact.default, 'getArtifact')
       .mockImplementation(() => Promise.resolve({artifact: mockArtifact}))
 
+    const serverError = Object.assign(new Error('Server Error'), {status: 502})
     jest
       .spyOn(artifact.default, 'downloadArtifact')
-      .mockImplementation(() => Promise.reject(new Error('Server Error')))
+      .mockImplementation(() => Promise.reject(serverError))
 
     await expect(run()).rejects.toThrow(
-      'failed after 1 attempt(s) (status: n/a): Server Error'
+      'failed after 1 attempt(s) (status: 502): Server Error'
+    )
+    expect(artifact.default.downloadArtifact).toHaveBeenCalledTimes(1)
+  })
+
+  test('does not retry an artifact download that fails without an HTTP status', async () => {
+    mockInputs({[Inputs.DownloadRetryDelay]: '0'})
+
+    const mockArtifact = {id: 123, name: 'artifact1', size: 1024, digest: 'abc'}
+    jest
+      .spyOn(artifact.default, 'getArtifact')
+      .mockImplementation(() => Promise.resolve({artifact: mockArtifact}))
+
+    // The blob download's final error in `@actions/artifact`, after its own 5 tries
+    jest
+      .spyOn(artifact.default, 'downloadArtifact')
+      .mockImplementation(() =>
+        Promise.reject(new Error('Artifact download failed after 5 retries.'))
+      )
+
+    await expect(run()).rejects.toThrow(
+      'failed after 1 attempt(s) (status: n/a): Artifact download failed after 5 retries.'
     )
     expect(artifact.default.downloadArtifact).toHaveBeenCalledTimes(1)
   })
